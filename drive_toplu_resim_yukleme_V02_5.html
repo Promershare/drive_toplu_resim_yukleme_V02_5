@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drive Toplu Fiş Yükleyici (Optimizasyonlu v2.5)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- HEIC/HEIF Desteği İçin Güncel Kütüphane -->
+    <script src="https://unpkg.com/heic2any/dist/heic2any.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+        }
+        .main-content {
+            padding: 1rem;
+            flex-grow: 1;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            max-width: 1000px;
+            width: 100%;
+        }
+        .upload-area {
+            transition: all 0.3s;
+        }
+        .upload-area:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+        }
+        .file-card {
+            transition: all 0.3s;
+            transform-origin: top;
+            animation: fadeIn 0.3s ease-out;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .status-badge {
+            transition: background 0.3s, opacity 0.3s;
+        }
+        .loading-spinner {
+            border-top-color: #f3f3f3;
+            border-left-color: #2563eb;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .footer {
+            width: 100%;
+            padding: 10px;
+            text-align: center;
+            font-size: 12px;
+            color: #bfdbfe;
+            margin-top: auto;
+        }
+        .preview-placeholder {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            background-color: #e5e7eb;
+            color: #6b7280;
+            font-size: 12px;
+            border-radius: 6px;
+            text-align: center;
+            padding: 5px;
+        }
+        .preview-placeholder svg {
+            width: 24px;
+            height: 24px;
+            margin-bottom: 4px;
+        }
+    </style>
+</head>
+<body class="p-0">
+    <div class="main-content">
+        <div class="container bg-white p-6 sm:p-10 rounded-xl shadow-2xl w-full mt-4">
+            <h1 class="text-3xl font-bold text-center text-gray-800 mb-2">
+                📂 Drive Toplu Fiş Yükleme
+            </h1>
+            <p class="text-center text-gray-500 mb-8 text-sm">
+                Toplu görsel seçin, optimize edin ve Drive'daki <code class="bg-gray-100 text-blue-600 px-1 py-0.5 rounded-full text-xs font-mono">FIS_DEPO</code> klasörüne gönderin.
+            </p>
+
+            <form id="uploadForm" class="space-y-6">
+                <!-- Webhook ve Klasör Ayarları -->
+                <div>
+                    <label for="webhookUrl" class="block text-sm font-medium text-gray-700 mb-1">
+                        API/Webhook URL'si (Drive Yükleyiciniz)
+                    </label>
+                    <input type="url" id="webhookUrl" placeholder="https://script.google.com/macros/s/..." required
+                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150">
+                    <p class="text-xs text-gray-500 mt-1">
+                        Bu, görseli Drive'a yüklemek için kullanacağınız Google Apps Script veya n8n URL'si olmalıdır.
+                    </p>
+                </div>
+                
+                <div>
+                    <label for="targetFolder" class="block text-sm font-medium text-gray-700 mb-1">
+                        Hedef Google Drive Klasörü
+                    </label>
+                    <input type="text" id="targetFolder" value="FIS_DEPO" readonly
+                           class="w-full p-3 border border-gray-300 bg-gray-50 rounded-lg cursor-not-allowed">
+                </div>
+
+                <!-- Dosya Seçim Alanı -->
+                <div id="uploadArea" class="upload-area border-4 border-dashed border-blue-400 bg-blue-50 p-10 rounded-xl text-center cursor-pointer hover:bg-blue-100">
+                    <div class="text-4xl mb-3">📸</div>
+                    <div class="font-semibold text-lg text-blue-800">Görselleri Sürükle-Bırak veya Tıkla</div>
+                    <div class="text-sm text-blue-600 mt-1">PNG, JPG, HEIC - Çoklu dosya seçebilirsiniz.</div>
+                    <input type="file" id="fileInput" accept="image/*,.heic,.heif" multiple class="hidden">
+                </div>
+                
+                <!-- Dosya Listesi -->
+                <div id="fileListContainer" class="hidden">
+                    <div class="flex justify-between items-center mb-3 border-b pb-2">
+                        <h3 class="text-xl font-semibold text-gray-700">Seçilen Dosyalar (<span id="fileCount">0</span>)</h3>
+                        <button type="button" id="clearListBtn" class="text-xs text-red-500 hover:text-red-700 font-bold bg-red-50 px-3 py-1 rounded hover:bg-red-100 transition">Listeyi Temizle 🗑️</button>
+                    </div>
+                    <div id="fileList" class="space-y-3 max-h-96 overflow-y-auto pr-2">
+                        <!-- Dosyalar buraya eklenecek -->
+                    </div>
+                </div>
+
+                <!-- Gelişmiş Ayarlar (Optimizasyon) -->
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <div class="flex justify-between items-center cursor-pointer" id="settingsToggle">
+                        <span class="font-semibold text-gray-700">⚙️ Fiş Kalitesi Optimizasyon Ayarları</span>
+                        <span id="toggleIcon" class="text-gray-500 transition transform duration-200">▼</span>
+                    </div>
+                    
+                    <div id="settingsContent" class="mt-4 space-y-4 hidden pt-4 border-t border-gray-200">
+                        <div class="setting-item">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Maksimum Genişlik (px)</label>
+                            <div class="flex items-center space-x-3">
+                                <input type="range" id="maxSize" min="800" max="3000" value="2048" step="100" class="flex-grow h-2 bg-blue-100 rounded-lg appearance-none cursor-pointer">
+                                <span class="slider-value bg-blue-500 text-white px-3 py-1 rounded-full text-xs" id="maxSizeValue">2048px</span>
+                            </div>
+                            <p class="text-xs text-gray-500 mt-1">Büyük görseller bu genişliğe küçültülür. Fiş yazıları için 2048px önerilir.</p>
+                        </div>
+                        
+                        <div class="setting-item">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Görsel Kalitesi (%)</label>
+                            <div class="flex items-center space-x-3">
+                                <input type="range" id="quality" min="50" max="100" value="85" step="5" class="flex-grow h-2 bg-blue-100 rounded-lg appearance-none cursor-pointer">
+                                <span class="slider-value bg-blue-500 text-white px-3 py-1 rounded-full text-xs" id="qualityValue">85%</span>
+                            </div>
+                            <p class="text-xs text-gray-500 mt-1">Daha yüksek değer, daha az sıkıştırma demektir. Fişler için 80-90 arası idealdir.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" id="submitBtn" disabled
+                        class="w-full p-4 bg-blue-600 text-white font-bold text-lg rounded-xl hover:bg-blue-700 transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg hover:shadow-xl">
+                    <span id="btnText">⬆️ Seçili Görselleri Drive'a Yükle (0 Dosya)</span>
+                </button>
+            </form>
+        </div>
+    </div>
+    
+    <footer class="footer">
+        <span>v2.5 | Tüm hakları Dijimasyon'a aittir.</span>
+    </footer>
+
+    <script>
+        // DOM Elementleri
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const fileList = document.getElementById('fileList');
+        const fileListContainer = document.getElementById('fileListContainer');
+        const fileCountSpan = document.getElementById('fileCount');
+        const form = document.getElementById('uploadForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const btnText = document.getElementById('btnText');
+        const settingsToggle = document.getElementById('settingsToggle');
+        const settingsContent = document.getElementById('settingsContent');
+        const toggleIcon = document.getElementById('toggleIcon');
+        const maxSizeSlider = document.getElementById('maxSize');
+        const maxSizeValue = document.getElementById('maxSizeValue');
+        const qualitySlider = document.getElementById('quality');
+        const qualityValue = document.getElementById('qualityValue');
+        const clearListBtn = document.getElementById('clearListBtn');
+
+        // Global Değişkenler
+        let selectedFiles = []; // Dosyaları saklayan array
+
+        // --- Yardımcı Fonksiyonlar ---
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
+        }
+
+        function updateSubmitButton() {
+            const count = selectedFiles.length;
+            fileCountSpan.textContent = count;
+            
+            // Eğer yüklenecek dosya yoksa ve listedeki tüm dosyalar zaten başarılıysa
+            const pendingFiles = selectedFiles.filter(f => f.status !== 'Başarılı');
+            
+            if (count > 0 && pendingFiles.length === 0) {
+                 btnText.textContent = `✅ Tüm Dosyalar Yüklendi (${count})`;
+                 // Yeni dosya ekleyebilmesi için butonu açık bırakabiliriz ama tıklayınca işlem yapmaz
+                 submitBtn.disabled = false; 
+            } else {
+                 btnText.textContent = count > 0 
+                ? `⬆️ Seçili ${count} Görseli Drive'a Yükle` 
+                : '⬆️ Seçili Görselleri Drive\'a Yükle (0 Dosya)';
+                 submitBtn.disabled = count === 0;
+            }
+            
+            fileListContainer.classList.toggle('hidden', count === 0);
+        }
+
+        function updateFileStatus(fileId, statusText, statusClass, optInfoHTML = null) {
+            const statusElement = document.getElementById(`status-${fileId}`);
+            const cardElement = document.getElementById(`file-${fileId}`);
+            const optInfoElement = document.getElementById(`optimization-info-${fileId}`);
+
+            if (statusElement) {
+                statusElement.textContent = statusText;
+                statusElement.className = `status-badge ${statusClass} px-2 py-0.5 rounded-full font-bold text-xs flex items-center`;
+                
+                // Spinner ekleme (Eğer işlem sürüyorsa)
+                if (statusText.includes('İşleniyor') || statusText.includes('Dönüştürülüyor')) {
+                    statusElement.innerHTML = '<div class="loading-spinner w-3 h-3 rounded-full border-2 mr-1"></div>' + statusText;
+                }
+            }
+
+            if (optInfoElement && optInfoHTML) {
+                optInfoElement.innerHTML = optInfoHTML;
+                if (statusText.includes('HATA')) {
+                    optInfoElement.classList.add('text-red-600');
+                    optInfoElement.classList.remove('text-green-600', 'text-orange-600');
+                } else if (statusText.includes('Dönüştürülüyor')) {
+                     optInfoElement.classList.add('text-orange-600');
+                     optInfoElement.classList.remove('text-red-600', 'text-green-600');
+                } else {
+                    optInfoElement.classList.add('text-green-600');
+                    optInfoElement.classList.remove('text-red-600', 'text-orange-600');
+                }
+            }
+            
+            // Kart rengi güncelleme
+            if (cardElement) {
+                if (statusText.includes('HATA')) {
+                     cardElement.classList.remove('bg-gray-50', 'bg-green-50', 'border-green-300');
+                     cardElement.classList.add('bg-red-50', 'border-red-300');
+                } else if (statusText.includes('TAMAMLANDI')) {
+                     cardElement.classList.remove('bg-gray-50', 'bg-red-50', 'border-red-300');
+                     cardElement.classList.add('bg-green-50', 'border-green-300');
+                }
+            }
+        }
+
+        /**
+         * Verilen dosyayı okur, yeniden boyutlandırır ve JPEG olarak sıkıştırır.
+         * HEIC dosyaları önce JPEG'e dönüştürülür.
+         */
+        async function optimizeImage(file, fileId) {
+            return new Promise(async (resolve, reject) => {
+                let fileToProcess = file;
+                let isHeic = false;
+
+                // Dosya adı veya tipi kontrolü
+                const fileName = file.name.toLowerCase();
+                if (file.type.includes('heic') || file.type.includes('heif') || fileName.endsWith('.heic') || fileName.endsWith('.heif')) {
+                    isHeic = true;
+                }
+
+                // 1. HEIC Kontrolü ve Dönüşüm
+                if (isHeic) {
+                    try {
+                        // Kullanıcıya bilgi ver
+                        updateFileStatus(fileId, 'HEIC Dönüştürülüyor...', 'bg-orange-100 text-orange-800', '⚠️ HEIC formatı JPG\'e çevriliyor, biraz sürebilir...');
+                        
+                        // Dosya Blob'unu al
+                        const blob = new Blob([file], { type: 'image/heic' }); // Tip zorlaması yapalım
+
+                        // heic2any ile JPEG'e dönüştür
+                        const quality = parseInt(qualitySlider.value) / 100;
+                        const conversionResult = await heic2any({
+                            blob: blob,
+                            toType: "image/jpeg",
+                            quality: quality 
+                        });
+                        
+                        // heic2any tek blob veya blob array dönebilir.
+                        const jpgBlob = Array.isArray(conversionResult) ? conversionResult[0] : conversionResult;
+                        
+                        // Dönüştürülen Blob'u File nesnesine çevir
+                        fileToProcess = new File([jpgBlob], file.name.replace(/\.[^/.]+$/, "") + '.jpg', { type: 'image/jpeg' });
+                        
+                    } catch (e) {
+                        console.error("HEIC Error:", e);
+                        reject(new Error(`HEIC dönüştürme hatası: ${e.message || 'Kütüphane yüklenemedi veya dosya bozuk'}.`));
+                        return;
+                    }
+                }
+                
+                // Durum güncelleme: Optimize ediliyor
+                if (isHeic) {
+                    updateFileStatus(fileId, 'Optimize Ediliyor...', 'bg-blue-200 text-blue-800', '✅ HEIC dönüşümü başarılı. Optimize ediliyor...');
+                }
+
+                // 2. JPEG/PNG Dosyasını Oku ve Canvas ile İşle
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        
+                        // Ayarlardan okunan değerler
+                        const maxSize = parseInt(maxSizeSlider.value);
+                        const quality = parseInt(qualitySlider.value) / 100;
+                        
+                        let width = img.width;
+                        let height = img.height;
+                        
+                        // Maksimum boyuta göre yeniden boyutlandırma
+                        if (width > maxSize || height > maxSize) {
+                            if (width > height) {
+                                height = (height / width) * maxSize;
+                                width = maxSize;
+                            } else {
+                                width = (width / height) * maxSize;
+                                height = maxSize;
+                            }
+                        }
+                        
+                        canvas.width = width;
+                        canvas.height = height;
+                        
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.imageSmoothingQuality = 'high';
+                        ctx.drawImage(img, 0, 0, width, height);
+                        
+                        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                        const base64 = dataUrl.split(',')[1];
+                        const optimizedSize = Math.round(base64.length * 0.75);
+                        
+                        resolve({
+                            base64: base64,
+                            optimizedSize: optimizedSize,
+                            originalSize: file.size,
+                            width: width,
+                            height: height
+                        });
+                    };
+                    img.onerror = () => {
+                        reject(new Error(`Görsel işlenemedi. Dosya bozuk olabilir.`));
+                    };
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(fileToProcess);
+            });
+        }
+
+        // --- Dosya Listeleme ve Yönetimi ---
+
+        function renderFileList() {
+            fileList.innerHTML = '';
+            
+            selectedFiles.forEach((fileObj, index) => {
+                const file = fileObj.file;
+                const listItem = document.createElement('div');
+                listItem.id = `file-${fileObj.id}`;
+                listItem.className = 'file-card bg-gray-50 p-4 rounded-xl flex items-center space-x-4 border border-gray-200';
+                
+                // Önizleme alanı
+                const previewContainer = document.createElement('div');
+                previewContainer.className = 'flex-shrink-0 w-16 h-16';
+                
+                const previewImg = document.createElement('img');
+                previewImg.className = 'w-16 h-16 object-cover rounded-md shadow-md';
+                previewImg.alt = 'Önizleme';
+                previewImg.style.display = 'none';
+
+                const placeholder = document.createElement('div');
+                placeholder.className = 'preview-placeholder';
+                placeholder.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l5.159 5.159m-1.5 1.5l1.409-1.409a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l5.159 5.159M9 12h.008v.008H9V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                    </svg>
+                    <span class="ml-1">Görsel</span>
+                `;
+
+                previewContainer.appendChild(previewImg);
+                previewContainer.appendChild(placeholder);
+                
+                // Önizleme mantığı
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    previewImg.src = e.target.result;
+                    previewImg.style.display = 'block';
+                    placeholder.style.display = 'none';
+                };
+                reader.onerror = () => {
+                    previewImg.style.display = 'none'; 
+                    placeholder.style.display = 'flex';
+                };
+                
+                // HEIC dosyaları için önizleme her zaman çalışmayabilir, hata vermemesi için try/catch
+                try {
+                    reader.readAsDataURL(file);
+                } catch(e) {
+                    console.log("Önizleme oluşturulamadı:", e);
+                }
+
+                // Başlangıç durumu
+                let statusClass = 'bg-yellow-200 text-yellow-800';
+                let statusText = 'Bekliyor';
+                
+                if (fileObj.status === 'Başarılı') {
+                    statusClass = 'bg-green-200 text-green-800';
+                    statusText = '✅ TAMAMLANDI';
+                } else if (fileObj.status === 'Hata') {
+                    statusClass = 'bg-red-200 text-red-800';
+                    statusText = '❌ HATA';
+                }
+                
+                listItem.innerHTML = `
+                    <div class="flex-shrink-0 w-16 h-16">
+                        ${previewContainer.innerHTML}
+                    </div>
+                    <div class="flex-grow min-w-0">
+                        <div class="font-medium text-gray-800 truncate">${file.name}</div>
+                        <div class="text-xs text-gray-500 mt-0.5">
+                            <span id="size-${fileObj.id}">${formatBytes(file.size)}</span>
+                            <span class="mx-1">•</span>
+                            <span id="status-${fileObj.id}" class="status-badge ${statusClass} px-2 py-0.5 rounded-full font-bold text-xs">${statusText}</span>
+                        </div>
+                        <div id="optimization-info-${fileObj.id}" class="text-xs text-green-600 font-semibold mt-1"></div>
+                    </div>
+                    <div class="flex-shrink-0">
+                        <button type="button" data-id="${fileObj.id}" class="remove-btn text-red-500 hover:text-red-700 transition duration-150 p-1 rounded-full hover:bg-red-100">
+                            🗑️
+                        </button>
+                    </div>
+                `;
+                
+                fileList.appendChild(listItem);
+                
+                listItem.querySelector('.remove-btn').addEventListener('click', (e) => {
+                    const fileIdToRemove = e.currentTarget.getAttribute('data-id');
+                    selectedFiles = selectedFiles.filter(f => f.id !== fileIdToRemove);
+                    renderFileList();
+                });
+            });
+            
+            // Kart rengi ve status güncelleme (Render sonrası)
+             selectedFiles.forEach(fileObj => {
+                const cardElement = document.getElementById(`file-${fileObj.id}`);
+                const statusElement = document.getElementById(`status-${fileObj.id}`);
+                const optInfoElement = document.getElementById(`optimization-info-${fileObj.id}`);
+                
+                // Eğer render sırasında status zaten 'Başarılı' ise (yeniden render edildiğinde)
+                // DOM elementlerini güncelle
+                if (fileObj.status === 'Başarılı' && cardElement) {
+                     cardElement.classList.remove('bg-gray-50', 'bg-red-50', 'border-red-300');
+                     cardElement.classList.add('bg-green-50', 'border-green-300');
+                     
+                     if (optInfoElement) {
+                         optInfoElement.textContent = "✅ Yüklendi";
+                         optInfoElement.classList.add('text-green-600');
+                     }
+                }
+             });
+
+            updateSubmitButton();
+        }
+
+        // Listeyi Temizle Butonu
+        clearListBtn.addEventListener('click', () => {
+             selectedFiles = [];
+             renderFileList();
+        });
+
+        function handleFiles(files) {
+            const newFiles = Array.from(files); // Mimetype kontrolünü gevşettik çünkü HEIC bazen image/heic olarak gelmeyebilir
+            
+            newFiles.forEach(file => {
+                const fileId = `${file.name}-${file.size}-${Date.now()}`; 
+                
+                if (!selectedFiles.some(f => f.id === fileId)) {
+                    // Sadece image türleri veya .heic uzantılıları al
+                    if (file.type.startsWith('image/') || file.name.toLowerCase().endsWith('.heic') || file.name.toLowerCase().endsWith('.heif')) {
+                        selectedFiles.push({ id: fileId, file: file, status: 'Bekliyor', originalSize: file.size });
+                    }
+                }
+            });
+
+            renderFileList();
+        }
+
+        // --- Event Listeners ---
+
+        settingsToggle.addEventListener('click', () => {
+            settingsContent.classList.toggle('hidden');
+            toggleIcon.classList.toggle('rotate-180');
+        });
+
+        maxSizeSlider.addEventListener('input', (e) => {
+            maxSizeValue.textContent = e.target.value + 'px';
+        });
+
+        qualitySlider.addEventListener('input', (e) => {
+            qualityValue.textContent = e.target.value + '%';
+        });
+
+        uploadArea.addEventListener('click', () => fileInput.click());
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFiles(e.target.files);
+                e.target.value = '';
+            }
+        });
+
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('border-blue-700', 'bg-blue-200');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('border-blue-700', 'bg-blue-200');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('border-blue-700', 'bg-blue-200');
+            if (e.dataTransfer.files.length > 0) {
+                handleFiles(e.dataTransfer.files);
+            }
+        });
+
+        // --- Yükleme (Upload) Mantığı ---
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const webhookUrl = document.getElementById('webhookUrl').value;
+            const targetFolder = document.getElementById('targetFolder').value;
+            
+            // Sadece henüz başarılı olmamış dosyaları yükle
+            const filesToUpload = selectedFiles.filter(f => f.status !== 'Başarılı');
+            
+            if (filesToUpload.length === 0 && selectedFiles.length > 0) {
+                 btnText.textContent = "✅ Tüm dosyalar zaten yüklendi!";
+                 setTimeout(() => updateSubmitButton(), 2000);
+                 return;
+            }
+            
+            if (selectedFiles.length === 0 || !webhookUrl) {
+                console.error('Lütfen dosya seçin ve Webhook URL\'sini girin.'); 
+                return;
+            }
+
+            submitBtn.disabled = true;
+            btnText.innerHTML = '⏳ Yükleniyor... (0%)';
+            
+            let successfulUploads = 0;
+            // Zaten başarılı olanları say
+            successfulUploads = selectedFiles.filter(f => f.status === 'Başarılı').length;
+
+            for (let i = 0; i < filesToUpload.length; i++) {
+                const fileObj = filesToUpload[i];
+                const file = fileObj.file;
+                const fileId = fileObj.id;
+                
+                const progressPercentage = Math.round(((i + 1) / filesToUpload.length) * 100);
+                btnText.innerHTML = `⏳ Yükleniyor... (${progressPercentage}%)`;
+
+                updateFileStatus(fileId, 'İşleniyor...', 'bg-blue-200 text-blue-800');
+
+                try {
+                    // 1. Görseli Optimize Et (HEIC Dönüşümü ve fileId ile durum güncelleme burada)
+                    const optimizedData = await optimizeImage(file, fileId);
+                    
+                    // Optimizasyon tasarruf bilgisi
+                    if (optimizedData.originalSize > optimizedData.optimizedSize) {
+                         const savedBytes = optimizedData.originalSize - optimizedData.optimizedSize;
+                         const reductionPercent = Math.round((savedBytes / optimizedData.originalSize) * 100);
+                         updateFileStatus(fileId, 'Yükleniyor...', 'bg-blue-200 text-blue-800', `✅ ${formatBytes(savedBytes)} tasarruf (${reductionPercent}%)`);
+                    } else {
+                         updateFileStatus(fileId, 'Yükleniyor...', 'bg-blue-200 text-blue-800', '⚠️ Optimizasyon gerekmedi.');
+                    }
+                    
+                    // 2. Payload Hazırla
+                    const payload = {
+                        image_data: optimizedData.base64,
+                        filename: file.name.replace(/\.[^/.]+$/, "") + '.jpg', 
+                        mimeType: 'image/jpeg',
+                        folderName: targetFolder,
+                        originalSize: formatBytes(optimizedData.originalSize),
+                        optimizedSize: formatBytes(optimizedData.optimizedSize),
+                        width: optimizedData.width,
+                        height: optimizedData.height,
+                    };
+
+                    // 3. Webhook'a Gönder
+                    const response = await fetch(webhookUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    // Başlangıçta yanıtı metin olarak oku
+                    const responseText = await response.text();
+                    
+                    let result = null;
+                    try {
+                        // Yanıt JSON ise ayrıştır
+                        result = JSON.parse(responseText);
+                    } catch (e) {
+                        // JSON değilse devam et, aşağıda metin kontrolü yapacağız
+                    }
+
+                    // --- BAŞARI KONTROLÜ İYİLEŞTİRMESİ v2.5 ---
+                    // n8n veya Drive yanıtı JSON olmayabilir, düz metin "success" veya "uploaded" içerebilir.
+                    let isSuccess = false;
+                    let finalResult = result;
+
+                    // 1. Durum 200 OK ise ve yanıt metni BOŞ ise -> Başarılı kabul et
+                    if (response.ok && (!responseText || responseText.trim().length === 0)) {
+                         isSuccess = true;
+                    } 
+                    else if (finalResult) {
+                         // JSON Yanıt Kontrolü
+                         if (Array.isArray(finalResult) && finalResult.length > 0) {
+                            finalResult = finalResult[0];
+                         }
+                         
+                         isSuccess = response.ok && (
+                            (finalResult.status === 'success') || 
+                            (finalResult.uploadedFileId) || 
+                            (finalResult.id) || 
+                            (finalResult.fileId)
+                        );
+                    } else {
+                        // Düz Metin Kontrolü (Fallback)
+                        const lowerText = responseText.toLowerCase();
+                        if (response.ok && (
+                            lowerText.includes('success') || 
+                            lowerText.includes('uploaded') || 
+                            lowerText.includes('ok') ||
+                            lowerText.includes('tamamlandı')
+                        )) {
+                            isSuccess = true;
+                        }
+                    }
+
+                    if (isSuccess) {
+                        updateFileStatus(fileId, 'TAMAMLANDI!', 'bg-green-200 text-green-800');
+                        successfulUploads++;
+                        fileObj.status = 'Başarılı';
+                    } else {
+                        let errorMessage = 'Bilinmeyen hata.';
+                        if (finalResult && (finalResult.error || finalResult.message)) {
+                            errorMessage = finalResult.error || finalResult.message;
+                        } else {
+                            errorMessage = `Sunucudan geçersiz yanıt: "${responseText.substring(0, 100)}..."`;
+                        }
+                        
+                        console.error("Başarısız Yanıt:", responseText);
+                        throw new Error(errorMessage);
+                    }
+
+                } catch (error) {
+                    console.error(`Dosya yüklenirken hata oluştu (${file.name}):`, error);
+                    updateFileStatus(fileId, 'HATA!', 'bg-red-200 text-red-800', `❌ HATA: ${error.message}`);
+                    fileObj.status = 'Hata';
+                }
+            }
+
+            // --- Yükleme Sonu ---
+            // ARTIK LİSTEDEN SİLMİYORUZ!
+            // selectedFiles = selectedFiles.filter(f => f.status !== 'Başarılı'); 
+            renderFileList(); // Son durumları göster
+
+            const total = selectedFiles.length; // Toplam dosya sayısı
+            // Başarılı olanları tekrar say
+            const finalSuccessful = selectedFiles.filter(f => f.status === 'Başarılı').length;
+            const failed = total - finalSuccessful;
+            
+            let finalMessage = `🎉 Toplu Yükleme Bitti! ${finalSuccessful}/${total} başarılı.`;
+
+            if (failed > 0) {
+                finalMessage += ` (${failed} hata)`;
+            }
+
+            btnText.textContent = finalMessage;
+            
+            setTimeout(() => {
+                 updateSubmitButton();
+            }, 3000);
+        });
+    </script>
+</body>
+</html>
